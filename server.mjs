@@ -5,9 +5,12 @@ import { execFile } from 'child_process';
 import { fileURLToPath } from 'url';
 import { initDb, getDb } from './lib/db.mjs';
 import { handleRequest } from './lib/routes.mjs';
+import { authConfig, allowRequest } from './lib/auth.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.COREAD_PORT || '3000');
+const HOST = process.env.COREAD_HOST || '127.0.0.1';
+const AUTH = authConfig('web', HOST);
 const DB_PATH = process.env.COREAD_DB || path.join(process.cwd(), 'data', 'coread.db');
 
 // Optional comment notifier: run an arbitrary command whenever someone comments.
@@ -48,6 +51,7 @@ const MIME = {
 };
 
 const server = http.createServer(async (req, res) => {
+  if (!allowRequest(req, res, AUTH)) return;
   const handled = await handleRequest(req, res, { port: PORT, onComment: notifyComment });
   if (handled) return;
 
@@ -64,7 +68,8 @@ const server = http.createServer(async (req, res) => {
     const data = fs.readFileSync(filePath);
     const ext = path.extname(filePath).toLowerCase();
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
-    if (ext === '.html') headers['Cache-Control'] = 'no-cache';
+    if (AUTH.secret) headers['Cache-Control'] = 'no-store';
+    else if (ext === '.html') headers['Cache-Control'] = 'no-cache';
     res.writeHead(200, headers);
     res.end(data);
   } catch {
@@ -73,7 +78,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, process.env.COREAD_HOST || '0.0.0.0', () => {
+server.listen(PORT, HOST, () => {
   console.log(`\n  📚 coread server running at http://localhost:${PORT}`);
   console.log(`  📂 Database: ${DB_PATH}`);
   console.log(`  🌐 Open http://localhost:${PORT} in your browser\n`);

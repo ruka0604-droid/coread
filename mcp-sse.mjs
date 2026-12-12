@@ -4,10 +4,12 @@ import crypto from 'crypto';
 import path from 'path';
 import { initDb } from './lib/db.mjs';
 import { tools, handleTool } from './lib/mcp-tools.mjs';
+import { authConfig, allowRequest } from './lib/auth.mjs';
 
 const DB_PATH = process.env.COREAD_DB || path.join(process.cwd(), 'data', 'coread.db');
 const PORT = parseInt(process.env.COREAD_MCP_PORT || '3001');
 const HOST = process.env.COREAD_MCP_HOST || '127.0.0.1';
+const AUTH = authConfig('mcp', HOST);
 initDb(DB_PATH);
 
 const sessions = new Map();
@@ -47,7 +49,7 @@ function sseWrite(res, event, data) {
 }
 
 const server = http.createServer((req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (!allowRequest(req, res, AUTH)) return;
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
