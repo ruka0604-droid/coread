@@ -5,11 +5,15 @@ import path from 'path';
 import { initDb } from './lib/db.mjs';
 import { tools, handleTool } from './lib/mcp-tools.mjs';
 import { authConfig, allowRequest } from './lib/auth.mjs';
+import { oauthConfig, oauthHandler } from './lib/oauth-resource.mjs';
 
 const DB_PATH = process.env.COREAD_DB || path.join(process.cwd(), 'data', 'coread.db');
 const PORT = parseInt(process.env.COREAD_MCP_PORT || '3001');
 const HOST = process.env.COREAD_MCP_HOST || '127.0.0.1';
-const AUTH = authConfig('mcp', HOST);
+const MODE = process.env.COREAD_MCP_AUTH_MODE || 'local';
+if (!['local', 'oauth'].includes(MODE)) throw new Error('Unknown MCP authentication mode');
+const AUTH = MODE === 'local' ? authConfig('mcp', HOST) : null;
+const OAUTH = MODE === 'oauth' ? oauthHandler(oauthConfig(), tools, handleTool) : null;
 initDb(DB_PATH);
 
 const sessions = new Map();
@@ -49,6 +53,10 @@ function sseWrite(res, event, data) {
 }
 
 const server = http.createServer((req, res) => {
+  if (OAUTH) {
+    OAUTH(req, res).catch(() => { if (!res.headersSent && !res.destroyed) { res.writeHead(500); res.end(); } else if (!res.destroyed) res.destroy(); });
+    return;
+  }
   if (!allowRequest(req, res, AUTH)) return;
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -135,7 +143,8 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`\n  📚 coread MCP server (SSE + Streamable HTTP)`);
-  console.log(`  🔗 SSE:              http://${HOST}:${PORT}/sse`);
+  if (!OAUTH) console.log(`  🔗 SSE:              http://${HOST}:${PORT}/sse`);
+  if (OAUTH) console.log('  🔐 OAuth resource server mode; HTTPS reverse proxy required');
   console.log(`  🔗 Streamable HTTP:  http://${HOST}:${PORT}/mcp`);
   console.log(`  📂 Database: ${DB_PATH}\n`);
 });
